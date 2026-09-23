@@ -15,6 +15,7 @@ Entries are terse by design: one line per change, present-tense behavior, comple
 
 ## **UNRELEASED**
 * BUG: `analyze --post-uri` reports the endpoint health-check status and response body or exception when validation fails.
+* BUG: Deserializing a `result` that specifies a non-`fail` `kind` (`review`, `open`, `pass`, `informational`, `notApplicable`) and omits `level` now yields that `kind` with `level` `none`, instead of silently rewriting the result to `kind` `fail` and `level` `warning`.
 
 ## **v5.7.0** [Sdk](https://www.nuget.org/packages/Sarif.Sdk/v5.7.0) | [Driver](https://www.nuget.org/packages/Sarif.Driver/v5.7.0) | [Converters](https://www.nuget.org/packages/Sarif.Converters/v5.7.0) | [Multitool](https://www.nuget.org/packages/Sarif.Multitool/v5.7.0) | [Multitool Library](https://www.nuget.org/packages/Sarif.Multitool.Library/v5.7.0)
 * BUG: Recursive archive analysis hashes result-producing and denied entries from their extracted content and preserves archive-entry URIs in SARIF output.

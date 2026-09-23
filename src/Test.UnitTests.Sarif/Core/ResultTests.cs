@@ -3,10 +3,14 @@
 
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Text;
 
 using FluentAssertions;
 
 using Microsoft.CodeAnalysis.Sarif;
+
+using Newtonsoft.Json;
 
 using Xunit;
 
@@ -42,6 +46,145 @@ namespace Microsoft.CodeAnalysis.Test.UnitTests.Sarif.Core
             result.Level = FailureLevel.Error;
 
             result.Kind.Should().Be(ResultKind.Fail);
+        }
+
+        [Fact]
+        public void Result_Deserialize_ReviewKindWithAbsentLevel_ProducesLevelNone()
+        {
+            VerifyDeserializedKindAndLevel("\"kind\": \"review\"", ResultKind.Review, FailureLevel.None);
+        }
+
+        [Fact]
+        public void Result_Deserialize_OpenKindWithAbsentLevel_ProducesLevelNone()
+        {
+            VerifyDeserializedKindAndLevel("\"kind\": \"open\"", ResultKind.Open, FailureLevel.None);
+        }
+
+        [Fact]
+        public void Result_Deserialize_PassKindWithAbsentLevel_ProducesLevelNone()
+        {
+            VerifyDeserializedKindAndLevel("\"kind\": \"pass\"", ResultKind.Pass, FailureLevel.None);
+        }
+
+        [Fact]
+        public void Result_Deserialize_InformationalKindWithAbsentLevel_ProducesLevelNone()
+        {
+            VerifyDeserializedKindAndLevel("\"kind\": \"informational\"", ResultKind.Informational, FailureLevel.None);
+        }
+
+        [Fact]
+        public void Result_Deserialize_NotApplicableKindWithAbsentLevel_ProducesLevelNone()
+        {
+            VerifyDeserializedKindAndLevel("\"kind\": \"notApplicable\"", ResultKind.NotApplicable, FailureLevel.None);
+        }
+
+        [Fact]
+        public void Result_Deserialize_NonFailKindWithNonNoneLevel_PrefersKind()
+        {
+            // SARIF v2.1.0 section 3.27.10 requires 'level' to be 'none' whenever 'kind' is
+            // present with any value other than 'fail'. Such a log is invalid; 'kind' wins.
+            VerifyDeserializedKindAndLevel("\"kind\": \"review\", \"level\": \"error\"", ResultKind.Review, FailureLevel.None);
+        }
+
+        [Fact]
+        public void Result_Deserialize_NonFailKindAfterLevel_IsPropertyOrderIndependent()
+        {
+            VerifyDeserializedKindAndLevel("\"level\": \"error\", \"kind\": \"review\"", ResultKind.Review, FailureLevel.None);
+        }
+
+        [Fact]
+        public void Result_Deserialize_AbsentKindAndLevel_ProducesFailWarning()
+        {
+            VerifyDeserializedKindAndLevel(null, ResultKind.Fail, FailureLevel.Warning);
+        }
+
+        [Fact]
+        public void Result_Deserialize_FailKindWithAbsentLevel_ProducesWarning()
+        {
+            VerifyDeserializedKindAndLevel("\"kind\": \"fail\"", ResultKind.Fail, FailureLevel.Warning);
+        }
+
+        [Fact]
+        public void Result_Deserialize_ExplicitLevelWithAbsentKind_ProducesFail()
+        {
+            VerifyDeserializedKindAndLevel("\"level\": \"error\"", ResultKind.Fail, FailureLevel.Error);
+        }
+
+        [Fact]
+        public void Result_Deserialize_ExplicitNoneLevelWithAbsentKind_ProducesFail()
+        {
+            VerifyDeserializedKindAndLevel("\"level\": \"none\"", ResultKind.Fail, FailureLevel.None);
+        }
+
+        [Fact]
+        public void Result_Deserialize_FailKindWithExplicitLevel_PreservesLevel()
+        {
+            VerifyDeserializedKindAndLevel("\"kind\": \"fail\", \"level\": \"note\"", ResultKind.Fail, FailureLevel.Note);
+        }
+
+        [Fact]
+        public void Result_Deserialize_NonFailKindWithinSarifLog_ProducesLevelNone()
+        {
+            SarifLog sarifLog = JsonConvert.DeserializeObject<SarifLog>(ReviewResultLogText);
+            Result result = sarifLog.Runs[0].Results[0];
+
+            result.Kind.Should().Be(ResultKind.Review);
+            result.Level.Should().Be(FailureLevel.None);
+        }
+
+        [Fact]
+        public void Result_DeserializeDeferred_NonFailKindWithinSarifLog_ProducesLevelNone()
+        {
+            using var stream = new MemoryStream(Encoding.UTF8.GetBytes(ReviewResultLogText));
+            SarifLog sarifLog = SarifLog.Load(stream, deferred: true);
+            Result result = sarifLog.Runs[0].Results[0];
+
+            result.Kind.Should().Be(ResultKind.Review);
+            result.Level.Should().Be(FailureLevel.None);
+        }
+
+        private const string ReviewResultLogText =
+@"{
+  ""version"": ""2.1.0"",
+  ""runs"": [
+    {
+      ""tool"": { ""driver"": { ""name"": ""TestTool"" } },
+      ""results"": [
+        {
+          ""ruleId"": ""TST0001"",
+          ""kind"": ""review"",
+          ""message"": { ""text"": ""Test message."" }
+        }
+      ]
+    }
+  ]
+}";
+
+        [Fact]
+        public void Result_Deserialize_NonFailKindRoundTrips()
+        {
+            var result = new Result
+            {
+                RuleId = "TST0001",
+                Kind = ResultKind.Review,
+                Message = new Message { Text = "Test message." }
+            };
+
+            Result roundTripped = JsonConvert.DeserializeObject<Result>(JsonConvert.SerializeObject(result));
+
+            roundTripped.Kind.Should().Be(ResultKind.Review);
+            roundTripped.Level.Should().Be(FailureLevel.None);
+        }
+
+        private static void VerifyDeserializedKindAndLevel(string kindAndLevelJson, ResultKind expectedKind, FailureLevel expectedLevel)
+        {
+            string prefix = string.IsNullOrEmpty(kindAndLevelJson) ? string.Empty : kindAndLevelJson + ", ";
+            string resultText = "{ " + prefix + "\"message\": { \"text\": \"Test message.\" } }";
+
+            Result result = JsonConvert.DeserializeObject<Result>(resultText);
+
+            result.Kind.Should().Be(expectedKind);
+            result.Level.Should().Be(expectedLevel);
         }
 
         [Fact]

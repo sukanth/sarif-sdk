@@ -61,6 +61,17 @@ namespace Microsoft.CodeAnalysis.Sarif
         // than fail, we automatically set Level to FailureLevel.None. Similarly, if Level is 
         // set to any value other than None we update Kind to ResultKind.Fail
 
+        // The deserializer populates absent 'kind' and 'level' properties with the defaults declared
+        // below only after it has assigned the properties that the JSON actually supplies. Allowing
+        // the accessors to cross-update during that window would make the result depend on property
+        // ordering: a populated default 'level' of 'warning' overwrites the 'none' implied by an
+        // explicit non-fail 'kind'. The coupling is therefore suspended while deserializing, and the
+        // relationship is restored once the object is fully populated. The flag is cleared only on
+        // successful completion: an exception thrown mid-read leaves the coupling disabled on the
+        // partially populated instance, which is immaterial because such an instance is already in
+        // an indeterminate state.
+        private bool _deserializing;
+
         private ResultKind _kind;
 
         /// <summary>
@@ -76,7 +87,7 @@ namespace Microsoft.CodeAnalysis.Sarif
             set
             {
                 _kind = value;
-                if (_kind != ResultKind.Fail)
+                if (!_deserializing && _kind != ResultKind.Fail)
                 {
                     _level = FailureLevel.None;
                 }
@@ -98,10 +109,30 @@ namespace Microsoft.CodeAnalysis.Sarif
             set
             {
                 _level = value;
-                if (_level != FailureLevel.None)
+                if (!_deserializing && _level != FailureLevel.None)
                 {
                     _kind = ResultKind.Fail;
                 }
+            }
+        }
+
+        [OnDeserializing]
+        private void SuspendKindAndLevelCoupling(StreamingContext context)
+        {
+            _deserializing = true;
+        }
+
+        [OnDeserialized]
+        private void RestoreKindAndLevelCoupling(StreamingContext context)
+        {
+            _deserializing = false;
+
+            // SARIF v2.1.0 section 3.27.10: if 'kind' has any value other than 'fail', then 'level'
+            // defaults to 'none' when absent and must be 'none' when present. 'kind' is therefore
+            // authoritative, which also matches the accessor behavior above.
+            if (_kind != ResultKind.Fail)
+            {
+                _level = FailureLevel.None;
             }
         }
 
